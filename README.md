@@ -16,36 +16,57 @@ on each call (the common case) never accumulate stale server-side history.
 
 ## Requirements
 
-- CLIProxyAPI **v8.1.14+** (plugin ABI v1, schema v11)
-- Go **1.24+** to build
+- CLIProxyAPI with native plugin support (ABI v1). The plugin negotiates its
+  JSON schema with the host at `plugin.register`: tested on v8.0.4 (schema 6)
+  and compatible with v8.1.14+ (schema 11).
+- Go **1.26.10+** to build (matches `go.mod`)
 - `agy` installed and logged in (`agy acp --login`), for the accounts you use
 
 ## Build
 
 ```bash
-go mod tidy
-go build -buildmode=c-shared -o agy-acp.so .
+./build.sh
 ```
+
+The script produces `agy-acp.so` in the repository root. GitHub releases ship
+prebuilt macOS zips containing `agy-acp.dylib` for `arm64` and `amd64`.
 
 ## Install
 
-1. Copy `agy-acp.so` into CLIProxyAPI's `plugins/` directory.
-2. Enable plugins in `config.yaml`:
+1. Copy the plugin into CLIProxyAPI's platform plugin directory:
+
+   | OS | File name | Directory |
+   |---|---|---|
+   | macOS | `agy-acp.dylib` | `plugins/darwin/<arch>/` |
+   | Linux | `agy-acp.so` | `plugins/linux/<arch>/` |
+   | Windows | `agy-acp.dll` | `plugins/windows/<arch>/` |
+
+   The build output is named `agy-acp.so`; on macOS it must be renamed to
+   `.dylib`, because the host only discovers `.dylib` files on darwin.
+
+2. Enable plugins and the plugin itself in `config.yaml`. Plugins that are not
+   listed under `configs` are skipped:
 
    ```yaml
    plugins:
      enabled: true
-     dir: plugins
+     configs:
+       agy-acp:
+         enabled: true
    ```
 
-3. Add an auth record so the executor has a provider to route to. Create
-   `auth/agy-acp.json` in the CLIProxyAPI auth dir:
+3. Add an auth record in the configured auth dir (`oauth.auth-dir`, usually
+   `auths`) so the executor has a provider to route to:
 
    ```json
    { "type": "agy-acp", "priority": 5 }
    ```
 
-4. Restart CLIProxyAPI. Models appear as `agy/<model>` in `/v1/models`.
+4. If `agy` is not on the host process's PATH (common under launchd/systemd),
+   set `AGY_BIN` to its absolute path, e.g.
+   `export AGY_BIN="$HOME/.local/bin/agy"`.
+
+5. Restart CLIProxyAPI. Models appear as `agy/<model>` in `/v1/models`.
 
 ## Model IDs
 

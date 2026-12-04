@@ -193,7 +193,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 	switch method {
 	case pluginabi.MethodPluginRegister, pluginabi.MethodPluginReconfigure:
 		return okEnvelope(registration{
-			SchemaVersion: pluginabi.SchemaVersion,
+			SchemaVersion: negotiatedSchemaVersion(request),
 			Metadata: pluginapi.Metadata{
 				Name:             providerName,
 				Version:          pluginVer,
@@ -223,6 +223,21 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 	default:
 		return errorEnvelope("unknown_method", "unknown method: "+method), nil
 	}
+}
+
+// negotiatedSchemaVersion returns the JSON contract version to advertise. It is
+// never newer than the SDK this plugin was built against, and never newer than
+// the host's own schema (the host sends its version on register/reconfigure).
+// This plugin only uses APIs present since schema 6, so a 6.x host works too.
+func negotiatedSchemaVersion(request []byte) uint32 {
+	version := pluginabi.SchemaVersion
+	var req struct {
+		SchemaVersion uint32 `json:"schema_version"`
+	}
+	if len(request) > 0 && json.Unmarshal(request, &req) == nil && req.SchemaVersion > 0 && req.SchemaVersion < version {
+		version = req.SchemaVersion
+	}
+	return version
 }
 
 // -----------------------------------------------------------------------------
@@ -646,10 +661,11 @@ func runTurn(account, agyModel string, conv *conversation, stream bool) (*acpTur
 
 	res := &acpTurnResult{text: text}
 	if stream {
+		// Chunks carry bare OpenAI JSON payloads; the host applies SSE framing
+		// ("data: ...\n\n") and emits the terminal [DONE] itself.
 		res.chunks = []pluginapi.ExecutorStreamChunk{
-			{Payload: sseChunk(agyModel, text, false)},
-			{Payload: sseChunk(agyModel, "", true)},
-			{Payload: []byte("data: [DONE]\n\n")},
+			{Payload: streamChunkJSON(agyModel, text, false)},
+			{Payload: streamChunkJSON(agyModel, "", true)},
 		}
 	}
 	return res, nil
@@ -717,7 +733,9 @@ func (p *acpProc) prompt(sessionID, text string) (string, error) {
 	}
 }
 
-func sseChunk(model, delta string, final bool) []byte {
+// streamChunkJSON encodes one OpenAI stream chunk as a bare JSON payload. The
+// host owns SSE framing, so no "data: " prefix or trailing blank line here.
+func streamChunkJSON(model, delta string, final bool) []byte {
 	chunk := map[string]any{
 		"object": "chat.completion.chunk",
 		"model":  model,
@@ -734,5 +752,5 @@ func sseChunk(model, delta string, final bool) []byte {
 		}}
 	}
 	b, _ := json.Marshal(chunk)
-	return append(append([]byte("data: "), b...), []byte("\n\n")...)
+	return b
 }
