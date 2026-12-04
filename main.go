@@ -548,6 +548,7 @@ func buildCompletionJSON(model, text string) []byte {
 type acpProc struct {
 	cmd    *acpCmd
 	stdin  io.WriteCloser
+	stdout io.ReadCloser
 	lines  *bufio.Reader
 	nextID int64
 	mu     sync.Mutex

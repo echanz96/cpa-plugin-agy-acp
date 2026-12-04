@@ -118,7 +118,11 @@ func renderAccountsPage() []byte {
 		rows.WriteString("<td>" + state + "</td>")
 		rows.WriteString(`<td class="muted">` + itoa(a.Successes) + " / " + itoa(a.Failures) + "</td>")
 		rows.WriteString(`<td class="err" title="` + htmlEscape(lastErr) + `">` + htmlEscape(lastErr) + "</td>")
-		rows.WriteString(`<td><a class="btn" href="?toggle=` + urlEscape(a.Name) + "&enabled=" + next + `">` + action + "</a></td>")
+		rows.WriteString(`<td><a class="btn" href="?toggle=` + urlEscape(a.Name) + "&enabled=" + next + `">` + action + "</a> ")
+		if a.Name != defaultAccount {
+			rows.WriteString(`<button class="btn danger" onclick="delAcct('` + htmlEscape(a.Name) + `')">Delete</button>`)
+		}
+		rows.WriteString("</td>")
 		rows.WriteString("</tr>\n")
 	}
 	if len(accts) == 0 {
@@ -153,18 +157,101 @@ const accountsPageHTML = `<!doctype html>
  .on{color:var(--ok);border-color:var(--ok)} .off{color:var(--bad);border-color:var(--bad)}
  .muted{color:var(--muted)}
  .err{color:var(--bad);font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- .btn{display:inline-block;padding:3px 12px;border-radius:6px;border:1px solid var(--line);text-decoration:none;color:var(--fg)}
+ .btn{display:inline-block;padding:3px 12px;border-radius:6px;border:1px solid var(--line);text-decoration:none;color:var(--fg);background:transparent;cursor:pointer;font:inherit;font-size:13px;margin:1px 0}
  .btn:hover{border-color:var(--accent);color:var(--accent)}
+ .btn.danger:hover{border-color:var(--bad);color:var(--bad)}
+ .add{margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+ .add h2{font-size:14px;margin:0 0 10px}
+ .add input{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);width:220px}
+ .add button{font:inherit;padding:6px 14px;border-radius:6px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer}
+ .box{margin-top:12px;padding:10px;border:1px dashed var(--line);border-radius:8px;font-size:13px;display:none}
+ .box a{color:var(--accent);word-break:break-all}
+ .box input{width:100%;box-sizing:border-box;margin-top:8px}
+ .st{font-weight:600}
+ .st.done{color:var(--ok)} .st.failed{color:var(--bad)} .st.waiting-code,.st.running,.st.pending{color:var(--accent)}
 </style></head><body>
 <div class="wrap">
  <h1>AGY Accounts</h1>
- <p class="sub">Accounts discovered under <code>~/.gemini</code> and <code>$AGY_HOME/&lt;name&gt;/.gemini</code>. Toggling changes which accounts the agy-acp executor will use.</p>
+ <p class="sub">Accounts under <code>~/.gemini</code> and <code>$AGY_HOME/&lt;name&gt;/.gemini</code>. Toggling changes which accounts the agy-acp executor uses.</p>
  <table><thead><tr>
   <th>Account</th><th>Email</th><th>Login</th><th>State</th><th>OK / Fail</th><th>Last error</th><th></th>
  </tr></thead><tbody>
 {{ROWS}}
  </tbody></table>
-</div></body></html>`
+
+ <div class="add">
+  <h2>Add account</h2>
+  <input id="newName" placeholder="e.g. acc-b" autocomplete="off">
+  <button onclick="addAcct()">Add &amp; get login link</button>
+  <div class="box" id="loginBox">
+   <div>Status: <span id="loginState" class="st"></span> <span id="loginErr" class="muted"></span></div>
+   <div id="linkRow" style="display:none">1. Open this link and sign in with the <b>target Google account</b>:<br><a id="authLink" target="_blank" rel="noopener"></a></div>
+   <div id="codeRow" style="display:none">2. After Google redirects you to the Antigravity page, copy that page's URL (or the code) and paste it here:<br>
+    <input id="authCode" placeholder="paste authorization code or full URL" autocomplete="off">
+    <button onclick="submitCode()" style="margin-top:8px">Submit code</button></div>
+  </div>
+ </div>
+</div>
+<script>
+let curName='';
+async function addAcct(){
+  const name=document.getElementById('newName').value.trim();
+  if(!name){alert('account name required');return;}
+  curName=name;
+  const box=document.getElementById('loginBox'); box.style.display='block';
+  setState('pending','');
+  try{
+    const r=await fetch('/accounts/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+    const d=await r.json();
+    if(!r.ok){setState('failed',d.error||('HTTP '+r.status));return;}
+    showLink(d);
+  }catch(e){setState('failed',e.message);}
+}
+function showLink(d){
+  setState(d.state,d.error||'');
+  const linkRow=document.getElementById('linkRow'), codeRow=document.getElementById('codeRow');
+  if(d.link){document.getElementById('authLink').href=d.link;document.getElementById('authLink').textContent=d.link;linkRow.style.display='block';}
+  if(d.state==='waiting-code'){codeRow.style.display='block';}
+  if(d.state==='done'){linkRow.style.display='none';codeRow.style.display='none';setTimeout(()=>location.reload(),800);}
+}
+async function submitCode(){
+  const code=document.getElementById('authCode').value.trim();
+  if(!code){alert('paste the code or URL');return;}
+  setState('running','');
+  try{
+    const r=await fetch('/accounts/login-code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:curName,code})});
+    const d=await r.json();
+    if(!r.ok){setState('failed',d.error||('HTTP '+r.status));return;}
+    showLink(d);
+    if(d.state!=='done'){pollStatus();}
+  }catch(e){setState('failed',e.message);}
+}
+async function pollStatus(){
+  for(let i=0;i<30;i++){
+    await new Promise(r=>setTimeout(r,1000));
+    try{
+      const r=await fetch('/accounts/login-status?name='+encodeURIComponent(curName));
+      const d=await r.json();
+      setState(d.state,d.error||'');
+      if(d.state==='done'){location.reload();return;}
+      if(d.state==='failed'){return;}
+    }catch(e){}
+  }
+}
+function setState(s,err){
+  const el=document.getElementById('loginState'); el.textContent=s; el.className='st '+s;
+  document.getElementById('loginErr').textContent=err||'';
+}
+async function delAcct(name){
+  if(!confirm('Delete account "'+name+'"? This removes its login and dir.'))return;
+  try{
+    const r=await fetch('/accounts/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,confirm:true})});
+    const d=await r.json();
+    if(!r.ok){alert('Delete failed: '+(d.error||r.status));return;}
+    location.reload();
+  }catch(e){alert('Delete failed: '+e.message);}
+}
+</script></body></html>`
 
 // --- small helpers (avoid importing html/url for a few calls) ---
 

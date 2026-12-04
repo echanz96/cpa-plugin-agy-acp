@@ -40,6 +40,10 @@ func startAdminServer() {
 	mux.HandleFunc("/", serveAdminPage)
 	mux.HandleFunc("/accounts", serveAccountsJSON)
 	mux.HandleFunc("/accounts/toggle", serveToggle)
+	mux.HandleFunc("/accounts/add", serveAdd)
+	mux.HandleFunc("/accounts/login-code", serveLoginCode)
+	mux.HandleFunc("/accounts/login-status", serveLoginStatus)
+	mux.HandleFunc("/accounts/delete", serveDelete)
 
 	var once sync.Once
 	once.Do(func() {
@@ -112,4 +116,123 @@ func serveToggle(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"name": name, "enabled": enabled})
+}
+
+// POST /accounts/add {"name":"acc-b"} -> starts login, returns {name,state,link}
+func serveAdd(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+		writeJSONErr(w, http.StatusBadRequest, `body must be {"name":"acc-b"}`)
+		return
+	}
+	_, err := startLogin(body.Name)
+	if err != nil {
+		writeJSONErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// Give the subprocess a moment to print the link.
+	for i := 0; i < 50; i++ {
+		if s := loginSnapshot(body.Name); s != nil && (s.Link != "" || s.State == "failed") {
+			break
+		}
+		time.Sleep(time.Duration(100e6))
+	}
+	snap := loginSnapshot(body.Name)
+	writeJSON(w, http.StatusOK, loginJSON(snap))
+}
+
+// POST /accounts/login-code {"name":"acc-b","code":"<code or url>"}
+// GET  /accounts/login-code?name=acc-b&code=...  (rarely used)
+func serveLoginCode(w http.ResponseWriter, r *http.Request) {
+	var name, code string
+	if r.Method == http.MethodPost {
+		var body struct {
+			Name string `json:"name"`
+			Code string `json:"code"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSONErr(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		name, code = body.Name, body.Code
+	} else {
+		name, code = r.URL.Query().Get("name"), r.URL.Query().Get("code")
+	}
+	s := getLogin(name)
+	if s == nil {
+		writeJSONErr(w, http.StatusNotFound, "no login session for "+name)
+		return
+	}
+	if err := s.submitCode(code); err != nil {
+		writeJSONErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// Wait briefly for completion.
+	for i := 0; i < 100; i++ {
+		snap := loginSnapshot(name)
+		if snap != nil && (snap.State == "done" || snap.State == "failed") {
+			break
+		}
+		time.Sleep(time.Duration(100e6))
+	}
+	writeJSON(w, http.StatusOK, loginJSON(loginSnapshot(name)))
+}
+
+// GET /accounts/login-status?name=acc-b
+func serveLoginStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, loginJSON(loginSnapshot(r.URL.Query().Get("name"))))
+}
+
+// POST /accounts/delete {"name":"acc-b","confirm":true}
+func serveDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Name    string `json:"name"`
+		Confirm bool   `json:"confirm"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+		writeJSONErr(w, http.StatusBadRequest, `body must be {"name":"acc-b","confirm":true}`)
+		return
+	}
+	if !body.Confirm {
+		writeJSONErr(w, http.StatusBadRequest, "set confirm:true to delete")
+		return
+	}
+	if err := deleteAccount(body.Name); err != nil {
+		writeJSONErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": body.Name})
+}
+
+func loginJSON(s *loginSession) map[string]any {
+	if s == nil {
+		return map[string]any{"state": "none"}
+	}
+	return map[string]any{
+		"name":  s.Name,
+		"state": s.State,
+		"link":  s.Link,
+		"email": func() string { e, _ := tokenEmail(s.Dir); return e }(),
+		"error": s.Error,
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeJSONErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]any{"error": msg})
 }

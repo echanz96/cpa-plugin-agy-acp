@@ -21,6 +21,33 @@ func (c *acpCmd) kill() {
 	_, _ = c.cmd.Process.Wait()
 }
 
+// startLoginProc launches `agy acp --login --gemini-dir <dir>` and returns a
+// handle carrying stdin/stdout/cmd for the interactive auth-code flow.
+func startLoginProc(name, dir string) (*acpProc, error) {
+	bin := os.Getenv("AGY_BIN")
+	if bin == "" {
+		bin = "agy"
+	}
+	args := []string{"acp", "--login", "--gemini-dir", dir}
+	if os.Getenv("AGY_DISABLE_TELEMETRY") == "1" {
+		args = append(args, "--disable-telemetry")
+	}
+	cmd := exec.Command(bin, args...)
+	cmd.Stderr = io.Discard
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &acpProc{cmd: &acpCmd{cmd: cmd}, stdin: stdin, stdout: stdout}, nil
+}
+
 // startACP launches `agy acp` for the given account and returns a connected
 // JSON-RPC client. The account maps to a --gemini-dir (see geminiDir); the
 // default account uses agy's own default (~/.gemini).

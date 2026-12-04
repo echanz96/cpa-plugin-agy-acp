@@ -105,6 +105,15 @@ server instead:
 | `GET  /accounts` | JSON account list |
 | `POST /accounts/toggle` | body `{"name":"acc-b","enabled":false}` |
 | `GET  /accounts/toggle?name=acc-b&enabled=0` | same, for page links |
+| `POST /accounts/add` | body `{"name":"acc-b"}` — starts `agy acp --login`, returns `{state,link}` |
+| `POST /accounts/login-code` | body `{"name":"acc-b","code":"<code or redirect URL>"}` — completes login |
+| `GET  /accounts/login-status?name=acc-b` | login progress (`pending`/`waiting-code`/`running`/`done`/`failed`) |
+| `POST /accounts/delete` | body `{"name":"acc-b","confirm":true}` — removes the account dir (default is protected) |
+
+Adding an account runs the same interactive Google flow as `agy acp --login`:
+the page shows the auth link, you sign in with the target Google account, then
+paste the code (or redirect URL) back. Deleting removes `$AGY_HOME/<name>`
+and its persisted state; the default account (`~/.gemini`) cannot be deleted.
 
 It binds loopback only. Toggle state is persisted in
 `$AGY_HOME/plugin-state.json`.
