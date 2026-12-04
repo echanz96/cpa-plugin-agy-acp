@@ -129,7 +129,9 @@ func renderAccountsPage() []byte {
 	if len(accts) == 0 {
 		rows.WriteString(`<tr><td colspan="7" class="muted">No accounts found.</td></tr>`)
 	}
-	return []byte(strings.ReplaceAll(accountsPageHTML, "{{ROWS}}", rows.String()))
+	page := strings.ReplaceAll(accountsPageHTML, "{{ROWS}}", rows.String())
+	page = strings.Replace(page, "</script></body></html>", aliasesPageJS+"</script></body></html>", 1)
+	return []byte(page)
 }
 
 func dash(s string) string {
@@ -198,6 +200,16 @@ const accountsPageHTML = `<!doctype html>
     <input id="authCode" placeholder="paste authorization code or full URL" autocomplete="off">
     <button onclick="submitCode()" style="margin-top:8px">Submit code</button></div>
   </div>
+ </div>
+
+ <div class="add">
+  <h2>Model aliases</h2>
+  <p class="sub" style="margin:0 0 10px">Map a friendly name to <code>&lt;model&gt;</code> or <code>&lt;account&gt;:&lt;model&gt;</code>. Clients call the alias (e.g. <code>agy/fast</code>).</p>
+  <input id="aliasName" placeholder="alias, e.g. fast" autocomplete="off">
+  <input id="aliasTarget" placeholder="target, e.g. acc-b:gemini-4-neon-high" autocomplete="off" style="width:320px">
+  <button onclick="saveAlias()">Save alias</button>
+  <table style="margin-top:12px"><thead><tr><th>Alias</th><th>Target</th><th></th></tr></thead>
+   <tbody id="aliasRows"><tr><td colspan="3" class="muted">Loading…</td></tr></tbody></table>
  </div>
 </div>
 <script>
@@ -314,3 +326,38 @@ func itoa(n int64) string {
 	}
 	return string(buf[i:])
 }
+
+// loadAliasesUI, saveAlias and delAlias are injected into the page script below.
+const aliasesPageJS = `
+async function loadAliases(){
+  try{
+    const r=await fetch('/aliases'); const d=await r.json();
+    const tb=document.getElementById('aliasRows'); tb.innerHTML='';
+    const keys=Object.keys(d.aliases||{}).sort();
+    if(!keys.length){tb.innerHTML='<tr><td colspan="3" class="muted">No aliases.</td></tr>';return;}
+    for(const k of keys){
+      const tr=document.createElement('tr');
+      tr.innerHTML='<td>agy/'+esc(k)+'</td><td class="muted">'+esc(d.aliases[k])+'</td><td></td>';
+      const td=tr.lastChild; const b=document.createElement('button');
+      b.className='btn danger'; b.textContent='Delete'; b.onclick=()=>delAlias(k); td.appendChild(b);
+      tb.appendChild(tr);
+    }
+  }catch(e){}
+}
+async function saveAlias(){
+  const alias=document.getElementById('aliasName').value.trim();
+  const target=document.getElementById('aliasTarget').value.trim();
+  if(!alias||!target){alert('alias and target required');return;}
+  const r=await fetch('/aliases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({alias,target})});
+  if(!r.ok){const d=await r.json().catch(()=>({}));alert('Save failed: '+(d.error||r.status));return;}
+  document.getElementById('aliasName').value='';document.getElementById('aliasTarget').value='';
+  loadAliases();
+}
+async function delAlias(alias){
+  if(!confirm('Delete alias '+alias+'?'))return;
+  await fetch('/aliases',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({alias,delete:true})});
+  loadAliases();
+}
+function esc(s){return (s??'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+loadAliases();
+`

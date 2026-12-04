@@ -352,25 +352,13 @@ func staticModels() []pluginapi.ModelInfo {
 			MaxCompletionTokens: 65536,
 		})
 	}
+	out = append(out, aliasModelInfos()...)
 	return out
 }
 
 // -----------------------------------------------------------------------------
 // Model routing: "agy/<account>:<agy-model>" or "agy/<agy-model>"
 // -----------------------------------------------------------------------------
-
-func parseModelID(id string) (account, agyModel string) {
-	id = strings.TrimSpace(id)
-	id = strings.TrimPrefix(id, modelPrefix)
-	account = defaultAccount
-	if i := strings.Index(id, ":"); i >= 0 {
-		if i > 0 {
-			account = id[:i]
-		}
-		id = id[i+1:]
-	}
-	return account, id
-}
 
 func geminiDir(account string) string {
 	if account == "" || account == defaultAccount {
@@ -393,7 +381,7 @@ func handleExecute(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
 	}
-	account, agyModel := parseModelID(req.Model)
+	account, agyModel := resolveModel(strings.TrimPrefix(strings.TrimSpace(req.Model), modelPrefix))
 	if !accountEnabled(account) {
 		return nil, fmt.Errorf("account %q is disabled in agy-acp", account)
 	}
@@ -416,7 +404,7 @@ func handleExecuteStream(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
 	}
-	account, agyModel := parseModelID(req.Model)
+	account, agyModel := resolveModel(strings.TrimPrefix(strings.TrimSpace(req.Model), modelPrefix))
 	if !accountEnabled(account) {
 		return nil, fmt.Errorf("account %q is disabled in agy-acp", account)
 	}

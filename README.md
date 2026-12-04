@@ -78,6 +78,26 @@ prebuilt macOS zips containing `agy-acp.dylib` for `arm64` and `amd64`.
 Account-prefixed IDs route to `$AGY_HOME/<account>/.gemini` (default
 `~/.agy/<account>/.gemini`) — the same layout produced by `agy-multi.sh`.
 
+### Model aliases
+
+Give any model (or account:model) a friendly name. Aliases live in
+`$AGY_HOME/aliases.json`:
+
+```json
+{ "aliases": { "fast": "acc-b:gemini-4-neon-low", "smart": "gemini-pro-orchestrator" } }
+```
+
+Clients then call `agy/fast` / `agy/smart`. Aliases are registered as models at
+startup (so they appear in `/v1/models`) and resolved by the executor; edit them
+via the admin page or `POST /aliases`, then restart CLIProxyAPI to refresh the
+catalog.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET  /aliases` | current alias map |
+| `POST /aliases` `{"alias":"fast","target":"acc-b:gemini-4-neon-low"}` | set |
+| `POST /aliases` `{"alias":"fast","delete":true}` | remove |
+
 ## Configuration (environment)
 
 | Variable | Default | Meaning |

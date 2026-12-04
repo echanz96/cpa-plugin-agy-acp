@@ -44,6 +44,7 @@ func startAdminServer() {
 	mux.HandleFunc("/accounts/login-code", serveLoginCode)
 	mux.HandleFunc("/accounts/login-status", serveLoginStatus)
 	mux.HandleFunc("/accounts/delete", serveDelete)
+	mux.HandleFunc("/aliases", serveAliases)
 
 	var once sync.Once
 	once.Do(func() {
@@ -235,4 +236,39 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeJSONErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
+}
+
+// /aliases
+//
+//	GET                 -> {"aliases":{alias:target,...}}
+//	POST {"alias","target"} -> set
+//	POST {"alias","delete":true} -> delete
+func serveAliases(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{"aliases": loadAliases()})
+	case http.MethodPost:
+		var body struct {
+			Alias  string `json:"alias"`
+			Target string `json:"target"`
+			Delete bool   `json:"delete"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Alias == "" {
+			writeJSONErr(w, http.StatusBadRequest, "alias required")
+			return
+		}
+		var err error
+		if body.Delete {
+			err = deleteAlias(body.Alias)
+		} else {
+			err = setAlias(body.Alias, body.Target)
+		}
+		if err != nil {
+			writeJSONErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"aliases": loadAliases()})
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
 }
