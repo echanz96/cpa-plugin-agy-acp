@@ -41,8 +41,11 @@ var (
 )
 
 func validAccountName(name string) bool {
-	if name == "" || name == defaultAccount || len(name) > 64 {
+	if name == "" || len(name) > 64 {
 		return false
+	}
+	if name == defaultAccount {
+		return true // the default account can be re-logged-in, just not deleted
 	}
 	for _, r := range name {
 		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_') {
@@ -53,14 +56,18 @@ func validAccountName(name string) bool {
 }
 
 func accountDir(name string) string {
+	if name == defaultAccount {
+		return filepath.Join(os.Getenv("HOME"), ".gemini")
+	}
 	return filepath.Join(agyHome(), name, ".gemini")
 }
 
-// startLogin launches `agy acp --login` for a new (or existing) account and
-// captures the auth link. Returns the session snapshot.
+// startLogin launches `agy acp --login` for an account and captures the auth
+// link. It works for both new accounts and re-binding an existing account
+// (including the default one) to a different Google account.
 func startLogin(name string) (*loginSession, error) {
 	if !validAccountName(name) {
-		return nil, fmt.Errorf("invalid account name %q (use letters, digits, - or _; not 'default')", name)
+		return nil, fmt.Errorf("invalid account name %q (use letters, digits, - or _)", name)
 	}
 	dir := accountDir(name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -119,6 +119,7 @@ func renderAccountsPage() []byte {
 		rows.WriteString(`<td class="muted">` + itoa(a.Successes) + " / " + itoa(a.Failures) + "</td>")
 		rows.WriteString(`<td class="err" title="` + htmlEscape(lastErr) + `">` + htmlEscape(lastErr) + "</td>")
 		rows.WriteString(`<td><a class="btn" href="?toggle=` + urlEscape(a.Name) + "&enabled=" + next + `">` + action + "</a> ")
+		rows.WriteString(`<button class="btn" onclick="relogin('` + htmlEscape(a.Name) + `')">` + reloginLabel(a) + "</button> ")
 		if a.Name != defaultAccount {
 			rows.WriteString(`<button class="btn danger" onclick="delAcct('` + htmlEscape(a.Name) + `')">Delete</button>`)
 		}
@@ -136,6 +137,13 @@ func dash(s string) string {
 		return "—"
 	}
 	return s
+}
+
+func reloginLabel(a AccountStatus) string {
+	if a.LoggedIn {
+		return "Re-login"
+	}
+	return "Log in"
 }
 
 const accountsPageHTML = `<!doctype html>
@@ -180,7 +188,7 @@ const accountsPageHTML = `<!doctype html>
  </tbody></table>
 
  <div class="add">
-  <h2>Add account</h2>
+  <h2>Add account / re-login</h2>
   <input id="newName" placeholder="e.g. acc-b" autocomplete="off">
   <button onclick="addAcct()">Add &amp; get login link</button>
   <div class="box" id="loginBox">
@@ -197,9 +205,19 @@ let curName='';
 async function addAcct(){
   const name=document.getElementById('newName').value.trim();
   if(!name){alert('account name required');return;}
+  await beginLogin(name);
+}
+async function relogin(name){
+  if(!confirm('Re-login "'+name+'"? Signing in with a different Google account will replace the current one.'))return;
+  document.getElementById('newName').value=name;
+  await beginLogin(name);
+}
+async function beginLogin(name){
   curName=name;
   const box=document.getElementById('loginBox'); box.style.display='block';
+  document.getElementById('authCode').value='';
   setState('pending','');
+  box.scrollIntoView({behavior:'smooth',block:'nearest'});
   try{
     const r=await fetch('/accounts/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
     const d=await r.json();

@@ -115,6 +115,12 @@ the page shows the auth link, you sign in with the target Google account, then
 paste the code (or redirect URL) back. Deleting removes `$AGY_HOME/<name>`
 and its persisted state; the default account (`~/.gemini`) cannot be deleted.
 
+**Re-binding / switching accounts**: every row (including `default`) has a
+**Re-login** button. It runs the same login flow against that account's
+`--gemini-dir`; the existing token is only replaced once the new Google login
+completes, so the current account keeps serving until you finish signing in.
+Use it to swap the Google account behind `default` or any named account.
+
 It binds loopback only. Toggle state is persisted in
 `$AGY_HOME/plugin-state.json`.
 
