@@ -64,6 +64,34 @@ Account-prefixed IDs route to `$AGY_HOME/<account>/.gemini` (default
 | `AGY_BIN` | `agy` | path to the agy binary |
 | `AGY_HOME` | `$HOME/.agy` | root of per-account dirs |
 | `AGY_DISABLE_TELEMETRY` | unset | `1` adds `--disable-telemetry` |
+| `AGY_ACP_ADMIN_PORT` | `8765` | standalone admin server port (`0` disables) |
+| `AGY_ACP_ADMIN_DISABLE` | unset | `1` disables the admin server |
+
+## Account management
+
+Each account is one `--gemini-dir`: the default account lives in `~/.gemini`,
+and named accounts live in `$AGY_HOME/<name>/.gemini` (see `agy-multi.sh`). The
+plugin lists them and lets you enable/disable each one. Disabled accounts are
+rejected before any `agy` process is spawned.
+
+Because CLIProxyAPI does not reliably deliver plugin **management routes** to
+c-shared plugins on some 8.x builds, the plugin ships a small standalone admin
+server instead:
+
+| URL | Purpose |
+|---|---|
+| `http://127.0.0.1:8765/` | HTML page: per-account login state, enabled/disabled, OK/fail counts, last error |
+| `GET  /accounts` | JSON account list |
+| `POST /accounts/toggle` | body `{"name":"acc-b","enabled":false}` |
+| `GET  /accounts/toggle?name=acc-b&enabled=0` | same, for page links |
+
+It binds loopback only. Toggle state is persisted in
+`$AGY_HOME/plugin-state.json`.
+
+The plugin also implements the `management_api` capability (routes
+`/v0/management/agy-acp/accounts` and `/v0/management/agy-acp/accounts/toggle`,
+plus a `/v0/resource/plugins/agy-acp/accounts` page), so it will appear inside
+the CLIProxyAPI dashboard once the host delivers those routes.
 
 ## How the system prompt works
 

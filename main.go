@@ -62,6 +62,7 @@ import "C"
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -117,6 +118,7 @@ func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_a
 	plugin.call = C.cliproxy_plugin_call_fn(C.cliproxyPluginCall)
 	plugin.free_buffer = C.cliproxy_plugin_free_fn(C.cliproxyPluginFree)
 	plugin.shutdown = C.cliproxy_plugin_shutdown_fn(C.cliproxyPluginShutdown)
+	startAdminServer()
 	return 0
 }
 
@@ -203,6 +205,7 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 			Capabilities: registrationCapability{
 				ModelProvider:         true,
 				Executor:              true,
+				Management:            true,
 				ExecutorModelScope:    pluginapi.ExecutorModelScopeBoth,
 				ExecutorInputFormats:  []string{"chat-completions"},
 				ExecutorOutputFormats: []string{"chat-completions"},
@@ -210,6 +213,10 @@ func handleMethod(method string, request []byte) ([]byte, error) {
 		})
 	case pluginabi.MethodModelStatic, pluginabi.MethodModelForAuth:
 		return okEnvelope(pluginapi.ModelResponse{Provider: providerName, Models: staticModels()})
+	case pluginabi.MethodManagementRegister:
+		return okEnvelope(managementRoutes())
+	case pluginabi.MethodManagementHandle:
+		return handleManagement(request)
 	case pluginabi.MethodExecutorIdentifier:
 		return okEnvelope(identifierResponse{Identifier: providerName})
 	case pluginabi.MethodExecutorExecute:
@@ -253,9 +260,23 @@ type registration struct {
 type registrationCapability struct {
 	ModelProvider         bool                         `json:"model_provider"`
 	Executor              bool                         `json:"executor"`
+	Management            bool                         `json:"management_api"`
 	ExecutorModelScope    pluginapi.ExecutorModelScope `json:"executor_model_scope"`
 	ExecutorInputFormats  []string                     `json:"executor_input_formats,omitempty"`
 	ExecutorOutputFormats []string                     `json:"executor_output_formats,omitempty"`
+}
+
+// handleManagement dispatches management.handle RPCs to the handler.
+func handleManagement(request []byte) ([]byte, error) {
+	var req pluginapi.ManagementRequest
+	if err := json.Unmarshal(request, &req); err != nil {
+		return nil, fmt.Errorf("decode management request: %w", err)
+	}
+	resp, err := (&agyManagementHandler{}).HandleManagement(context.Background(), req)
+	if err != nil {
+		return nil, err
+	}
+	return okEnvelope(resp)
 }
 
 func okEnvelope(v any) ([]byte, error) {
@@ -358,14 +379,19 @@ func handleExecute(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	account, agyModel := parseModelID(req.Model)
+	if !accountEnabled(account) {
+		return nil, fmt.Errorf("account %q is disabled in agy-acp", account)
+	}
 	conv, err := parseOpenAIChat(req.OriginalRequest, req.Payload)
 	if err != nil {
 		return nil, fmt.Errorf("parse request: %w", err)
 	}
 	text, err := runACPOnce(account, agyModel, conv)
 	if err != nil {
+		recordResult(account, false, err.Error())
 		return nil, err
 	}
+	recordResult(account, true, "")
 	body := buildCompletionJSON(agyModel, text)
 	return okEnvelope(pluginapi.ExecutorResponse{Payload: body})
 }
@@ -376,6 +402,9 @@ func handleExecuteStream(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	account, agyModel := parseModelID(req.Model)
+	if !accountEnabled(account) {
+		return nil, fmt.Errorf("account %q is disabled in agy-acp", account)
+	}
 	conv, err := parseOpenAIChat(req.OriginalRequest, req.Payload)
 	if err != nil {
 		return nil, fmt.Errorf("parse request: %w", err)
@@ -387,8 +416,10 @@ func handleExecuteStream(raw []byte) ([]byte, error) {
 	// avoids depending on host.stream.emit availability.
 	chunks, err := runACPStream(account, agyModel, conv)
 	if err != nil {
+		recordResult(account, false, err.Error())
 		return nil, err
 	}
+	recordResult(account, true, "")
 	return okEnvelope(streamResponse{
 		Headers: http.Header{"Content-Type": []string{"text/event-stream"}},
 		Chunks:  chunks,
@@ -735,4 +766,10 @@ func sseChunk(model, delta string, final bool) []byte {
 	}
 	b, _ := json.Marshal(chunk)
 	return append(append([]byte("data: "), b...), []byte("\n\n")...)
+}
+
+// hostLog emits a diagnostic log line through the host (best-effort).
+func hostLog(level, msg string) {
+	body, _ := json.Marshal(map[string]any{"level": level, "message": msg})
+	_, _ = hostCall(pluginabi.MethodHostLog, body)
 }
