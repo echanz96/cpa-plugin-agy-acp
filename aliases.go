@@ -98,6 +98,15 @@ func parseTarget(s string) (account, model string) {
 	return account, s
 }
 
+// builtinLegacyModels maps well-known client model names (that also exist on
+// other upstreams) to a real agy model. They are advertised as bare model IDs
+// so CLIProxyAPI can put agy in the candidate pool for those names: a higher
+// priority upstream is tried first and agy serves as failover.
+var builtinLegacyModels = map[string]string{
+	"gemini-3.8-flash":  "gemini-4-hydrogen-low",
+	"gemini-4-hydrogen": "gemini-4-hydrogen-low",
+}
+
 // resolveModel resolves an incoming model ID (already prefix-stripped) to an
 // account + agy model, following one level of aliasing.
 func resolveModel(id string) (account, agyModel string) {
@@ -109,6 +118,10 @@ func resolveModel(id string) (account, agyModel string) {
 		if target, ok := aliases[id]; ok {
 			return parseTarget(target)
 		}
+	}
+	// Built-in compatibility names (default account).
+	if m, ok := builtinLegacyModels[id]; ok {
+		return defaultAccount, m
 	}
 	return acct, model
 }

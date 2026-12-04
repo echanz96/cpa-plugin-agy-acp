@@ -98,6 +98,23 @@ catalog.
 | `POST /aliases` `{"alias":"fast","target":"acc-b:gemini-4-neon-low"}` | set |
 | `POST /aliases` `{"alias":"fast","delete":true}` | remove |
 
+### Borrowing existing model names (failover pool)
+
+So agy can act as a low-priority failover for names other upstreams already
+serve, the plugin advertises these bare IDs (no `agy/` prefix) and maps them to
+`gemini-4-hydrogen-low` on the default account:
+
+| Client model | agy model |
+|---|---|
+| `gemini-3.8-flash` | `gemini-4-hydrogen-low` |
+| `gemini-4-hydrogen` | `gemini-4-hydrogen-low` |
+
+Because CLIProxyAPI pools same-named models across providers by priority, a
+higher-priority credential (e.g. an API-key upstream) is tried first and agy
+only serves when the others fail or cool down. Set the `agy-acp` auth
+`priority` lower than those upstreams (e.g. `1`) to keep agy as fallback.
+This list is in `builtinLegacyModels` (aliases.go).
+
 ## Configuration (environment)
 
 | Variable | Default | Meaning |
