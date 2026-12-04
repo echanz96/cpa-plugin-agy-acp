@@ -353,20 +353,6 @@ func staticModels() []pluginapi.ModelInfo {
 		})
 	}
 	out = append(out, aliasModelInfos()...)
-	// Bare compatibility names: put agy in the candidate pool for names that
-	// also exist on other upstreams (higher-priority upstreams are tried first;
-	// agy serves as failover). IDs are bare (no agy/ prefix) on purpose.
-	for id, target := range builtinLegacyModels {
-		out = append(out, pluginapi.ModelInfo{
-			ID:                  id,
-			Object:              "model",
-			Type:                providerName,
-			DisplayName:         id + " (agy → " + target + ")",
-			Name:                id,
-			ContextLength:       1048576,
-			MaxCompletionTokens: 65536,
-		})
-	}
 	return out
 }
 

@@ -204,8 +204,10 @@ const accountsPageHTML = `<!doctype html>
 
  <div class="add">
   <h2>Model aliases</h2>
-  <p class="sub" style="margin:0 0 10px">Map a friendly name to <code>&lt;model&gt;</code> or <code>&lt;account&gt;:&lt;model&gt;</code>. Clients call the alias (e.g. <code>agy/fast</code>).</p>
-  <input id="aliasName" placeholder="alias, e.g. fast" autocomplete="off">
+  <p class="sub" style="margin:0 0 10px">Map a name to <code>&lt;model&gt;</code> or <code>&lt;account&gt;:&lt;model&gt;</code>.<br>
+  Alias with a <b>dot</b> (e.g. <code>gemini-3.8-flash</code>) is advertised as that bare name and joins the candidate pool of any other upstream serving it (higher priority first, agy as failover).<br>
+  Alias <b>without</b> a dot (e.g. <code>fast</code>) becomes <code>agy/fast</code>.</p>
+  <input id="aliasName" placeholder="alias, e.g. fast or gemini-3.8-flash" autocomplete="off" style="width:260px">
   <input id="aliasTarget" placeholder="target, e.g. acc-b:gemini-4-neon-high" autocomplete="off" style="width:320px">
   <button onclick="saveAlias()">Save alias</button>
   <table style="margin-top:12px"><thead><tr><th>Alias</th><th>Target</th><th></th></tr></thead>

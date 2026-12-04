@@ -15,10 +15,16 @@ import (
 //	"gemini-4-neon-high"          -> default account, that agy model
 //	"acc-b:gemini-4-neon-high"    -> account acc-b, that agy model
 //
-// The alias is what clients call; the target is what agy receives. Aliases
-// are stored in $AGY_HOME/aliases.json:
+// Alias key forms:
 //
-//	{ "fast": "acc-b:gemini-4-neon-low", "smart": "gemini-pro-orchestrator" }
+//	"fast"                 -> advertised as "agy/fast" (own namespace)
+//	"gemini-3.8-flash"     -> advertised as the bare name, so it joins the
+//	                          candidate pool of any other upstream serving it
+//	                          (higher-priority upstreams first, agy as failover)
+//
+// Stored in $AGY_HOME/aliases.json:
+//
+//	{ "fast": "acc-b:gemini-4-neon-low", "gemini-3.8-flash": "gemini-4-hydrogen-low" }
 type aliasFile struct {
 	Aliases map[string]string `json:"aliases"`
 }
@@ -98,36 +104,21 @@ func parseTarget(s string) (account, model string) {
 	return account, s
 }
 
-// builtinLegacyModels maps well-known client model names (that also exist on
-// other upstreams) to a real agy model. They are advertised as bare model IDs
-// so CLIProxyAPI can put agy in the candidate pool for those names: a higher
-// priority upstream is tried first and agy serves as failover.
-var builtinLegacyModels = map[string]string{
-	"gemini-3.8-flash":  "gemini-4-hydrogen-low",
-	"gemini-4-hydrogen": "gemini-4-hydrogen-low",
-}
-
 // resolveModel resolves an incoming model ID (already prefix-stripped) to an
-// account + agy model, following one level of aliasing.
+// account + agy model via the alias table. If no alias matches, the id is
+// treated as an agy model on the default account.
 func resolveModel(id string) (account, agyModel string) {
 	id = strings.TrimSpace(id)
-	acct, model := parseTarget(id)
-	if aliases := loadAliases(); aliases != nil {
-		// Only bare alias names (no ':' and no account prefix already applied
-		// to a real model) are looked up; an alias wins over a same-named model.
-		if target, ok := aliases[id]; ok {
-			return parseTarget(target)
-		}
+	if target, ok := loadAliases()[id]; ok {
+		return parseTarget(target)
 	}
-	// Built-in compatibility names (default account).
-	if m, ok := builtinLegacyModels[id]; ok {
-		return defaultAccount, m
-	}
-	return acct, model
+	return parseTarget(id)
 }
 
-// aliasModelInfos returns ModelInfo entries for aliases, so they show up in
-// /v1/models alongside the real models.
+// aliasModelInfos returns ModelInfo entries for aliases so they show up in
+// /v1/models. An alias key containing a dot is advertised bare (joins the
+// candidate pool of any same-named upstream); otherwise it is advertised as
+// "agy/<alias>".
 func aliasModelInfos() []pluginapi.ModelInfo {
 	type kv struct{ alias, target string }
 	var list []kv
@@ -138,11 +129,15 @@ func aliasModelInfos() []pluginapi.ModelInfo {
 	out := make([]pluginapi.ModelInfo, 0, len(list))
 	for _, e := range list {
 		_, model := parseTarget(e.target)
+		id := modelPrefix + e.alias
+		if strings.Contains(e.alias, ".") {
+			id = e.alias // bare: participate in same-name pools
+		}
 		out = append(out, pluginapi.ModelInfo{
-			ID:                  modelPrefix + e.alias,
+			ID:                  id,
 			Object:              "model",
 			Type:                providerName,
-			DisplayName:         e.alias + " → " + model,
+			DisplayName:         id + " → " + model,
 			Name:                e.alias,
 			ContextLength:       1048576,
 			MaxCompletionTokens: 65536,
